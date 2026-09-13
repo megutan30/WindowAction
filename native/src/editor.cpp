@@ -470,10 +470,26 @@ void Editor_EndPaletteDrag(int index)
            カーソル直下に何も無い、パレット/ツールバー自身、Zone/PlayerStart
            （どちらもGameWindowではないためそもそもヒットしない）の場合は
            何も起きない -- いずれの場合もパーツ自身は常にホームポジションへ
-           戻る（土台と違い、パレット外に置いても仮置き状態にはならない）。 */
+           戻る（土台と違い、パレット外に置いても仮置き状態にはならない）。
+
+           重要な注意点: WindowFromPointは実際のOS Z-orderで最前面のウィンドウを
+           返すが、このパーツ自身(d->hwnd)は常にカーソル直下に位置している
+           （SetWindowPosでカーソル中心に追従させ続けているため）。WT_BTN_PALETTE
+           はIsButtonWindowKindに該当し、ZOrder_ReassertOverlayFrontにより毎フレーム
+           強制的に最前面へ再固定される一方、配置待ちのプレースホルダー（確定前は
+           同じくWT_BTN_PALETTEのまま）や、まだクリックされておらずZOrder_
+           BringToFrontを経ていない実ウィンドウはそこまで積極的にZ-orderを
+           上げてもらえない。そのため対象より自分自身の方が前面に来てしまい、
+           狙った相手ではなく自分自身がヒットして何も追加されない場合がある
+           （実際に報告された不具合: 仮置き中のウィンドウへドロップしても機能が
+           付与されないことがある）。ヒットテストの瞬間だけ自分自身を隠すことで、
+           必ず自分の真下にある本来の対象を検出できるようにする（ReleaseCaptureは
+           既に済んでいるため、隠してもドラッグ状態に影響しない）。 */
         POINT cur;
         GetCursorPos(&cur);
+        ShowWindow(d->hwnd, SW_HIDE);
         HWND hit = WindowFromPoint(cur);
+        ShowWindow(d->hwnd, SW_SHOW);
         int hitIndex = FindWindowIndex(hit);
         if (hitIndex >= 0)
         {
