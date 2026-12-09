@@ -1,7 +1,11 @@
 #include "zorder.h"
 #include "gamewindow.h"
 
-static HWND g_order[MAX_WINDOWS];
+/* ゲームウィンドウに加えて、静的NoEntryゾーンのマーカーも登録する
+   （NoEntry_AddZone参照）ため、その分の容量を足しておく。 */
+#define ZORDER_CAPACITY (MAX_WINDOWS + MAX_NOENTRY_ZONES)
+
+static HWND g_order[ZORDER_CAPACITY];
 static int g_orderCount = 0;
 
 void ZOrder_Reset(void)
@@ -11,7 +15,7 @@ void ZOrder_Reset(void)
 
 void ZOrder_Register(HWND hwnd)
 {
-    if (g_orderCount < MAX_WINDOWS)
+    if (g_orderCount < ZORDER_CAPACITY)
         g_order[g_orderCount++] = hwnd;
 }
 
@@ -65,7 +69,7 @@ void ZOrder_BringToFront(HWND hwnd)
     for (int g = 0; g < groupCount; g++)
         ZOrder_Unregister(group[g]);
     for (int g = 0; g < groupCount; g++)
-        if (g_orderCount < MAX_WINDOWS)
+        if (g_orderCount < ZORDER_CAPACITY)
             g_order[g_orderCount++] = group[g];
 
     /* 実際のOS Z-orderは、移動したグループ自身だけをHWND_TOPMOSTへ送れば

@@ -849,9 +849,12 @@ static void CheckHorizontalCollision(RECT bounds, float *moveX)
     int sweepRight = dir > 0 ? bounds.right + (int)(*moveX) : bounds.right;
     RECT sweep = {sweepLeft, bounds.top, sweepRight, bounds.top + height};
 
-    for (int i = 0; i < g_noEntryZoneCount; i++)
+    /* 手前のウィンドウに隠れた部分を除いた、見えている部分だけと判定する */
+    RECT zones[MAX_VISIBLE_ZONE_RECTS];
+    int zoneCount = NoEntry_GetVisibleZoneRects(zones, MAX_VISIBLE_ZONE_RECTS);
+    for (int i = 0; i < zoneCount; i++)
     {
-        RECT z = g_noEntryZones[i];
+        RECT z = zones[i];
         if (!RectsOverlap(sweep, z))
             continue;
         if (dir > 0)
@@ -948,9 +951,12 @@ static void CheckVerticalCollision(RECT bounds, float *moveY, int *hitCeiling, i
 
     float original = *moveY;
 
-    for (int i = 0; i < g_noEntryZoneCount; i++)
+    /* 手前のウィンドウに隠れた部分を除いた、見えている部分だけと判定する */
+    RECT zones[MAX_VISIBLE_ZONE_RECTS];
+    int zoneCount = NoEntry_GetVisibleZoneRects(zones, MAX_VISIBLE_ZONE_RECTS);
+    for (int i = 0; i < zoneCount; i++)
     {
-        RECT z = g_noEntryZones[i];
+        RECT z = zones[i];
         if (!RectsOverlap(sweep, z))
             continue;
         if (dir > 0)
@@ -1376,9 +1382,12 @@ static void CheckGroundedNormal(Player *p, float dt)
     int playerRight = (int)p->physics.x + p->physics.width;
     int playerBottom = (int)p->physics.y + p->physics.height;
 
-    for (int i = 0; i < g_noEntryZoneCount; i++)
+    /* 手前のウィンドウに隠れた部分を除いた、見えている部分だけと判定する */
+    RECT zones[MAX_VISIBLE_ZONE_RECTS];
+    int zoneCount = NoEntry_GetVisibleZoneRects(zones, MAX_VISIBLE_ZONE_RECTS);
+    for (int i = 0; i < zoneCount; i++)
     {
-        RECT z = g_noEntryZones[i];
+        RECT z = zones[i];
         if (!RectsOverlap(sweep, z))
             continue;
         if (playerBottom >= z.top && playerBottom <= z.top + GROUND_CONTACT_TOLERANCE &&
@@ -1640,9 +1649,12 @@ static void CheckGroundedInverted(Player *p, float dt)
     int playerRight = (int)p->physics.x + p->physics.width;
     int playerTop = (int)p->physics.y;
 
-    for (int i = 0; i < g_noEntryZoneCount; i++)
+    /* 手前のウィンドウに隠れた部分を除いた、見えている部分だけと判定する */
+    RECT zones[MAX_VISIBLE_ZONE_RECTS];
+    int zoneCount = NoEntry_GetVisibleZoneRects(zones, MAX_VISIBLE_ZONE_RECTS);
+    for (int i = 0; i < zoneCount; i++)
     {
-        RECT z = g_noEntryZones[i];
+        RECT z = zones[i];
         if (!RectsOverlap(sweep, z))
             continue;
         /* 接触許容範囲をz.bottomの片側(z.bottom-5からz.bottomまで)だけに
