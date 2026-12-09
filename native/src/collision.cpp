@@ -9,7 +9,11 @@
 #include <stdlib.h>
 #include <limits.h>
 
-#define MAX_OBSTACLES 160
+/* 静的ゾーンは手前のウィンドウに隠れた部分を除くと複数の矩形に分かれうる
+   ため、その分(MAX_VISIBLE_ZONE_RECTS)を従来の枠に上乗せしておく --
+   そうしないとゾーンの断片だけで枠を使い切り、後に続くウィンドウの
+   障害物が取りこぼされる。 */
+#define MAX_OBSTACLES (160 + MAX_VISIBLE_ZONE_RECTS)
 
 static int RectsOverlap(RECT a, RECT b)
 {
@@ -46,9 +50,11 @@ static int IsNormalWindowVisibleFromExcluded(int windowIndex, int excludeIndex)
 
 static int GatherObstacles(CollisionOptions opts, RECT *out, int maxOut)
 {
-    int n = 0;
-    for (int i = 0; i < g_noEntryZoneCount && n < maxOut; i++)
-        out[n++] = g_noEntryZones[i];
+    /* 静的ゾーンは、手前のウィンドウに隠れた部分を除いた見えている部分だけを
+       障害物にする（noentry.h参照）。移動/リサイズ中のウィンドウ自身も、
+       現在位置でゾーンの手前を覆っていれば遮蔽物になる -- 不可侵ウィンドウの
+       境界(NoEntry_GetVisibleBoundaryRects)と同じ扱い。 */
+    int n = NoEntry_GetVisibleZoneRects(out, maxOut);
 
     for (int i = 0; i < g_windowCount && n < maxOut; i++)
     {

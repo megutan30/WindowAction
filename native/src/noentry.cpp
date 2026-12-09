@@ -3,6 +3,7 @@
 #include "zorder.h"
 #include "windowquery.h"
 #include "gdiobj.h"
+#include <vector>
 
 #define NOENTRY_BOUNDARY_WIDTH 5
 #define ZONE_STRIPE_WIDTH 20
@@ -59,6 +60,20 @@ static LRESULT CALLBACK ZoneWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         return 0;
     case WM_ERASEBKGND:
         return 1;
+    case WM_CLOSE:
+        /* ゾーンの寿命はNoEntry_ResetZones/NoEntry_RemoveZoneだけが管理する。
+           外部からの終了要求でマーカーだけが消えると、当たり判定
+           (g_noEntryZones)は残ったまま見えない壁になってしまう。 */
+        return 0;
+    case WM_SYSCOMMAND:
+    {
+        /* 同じ理由で、シェル経由の最小化/最大化/クローズも受け付けない。
+           それ以外（移動ループ等）は通常通りOSに任せる。 */
+        int command = (int)(wParam & 0xFFF0);
+        if (command == SC_MINIMIZE || command == SC_MAXIMIZE || command == SC_CLOSE)
+            return 0;
+        break;
+    }
     }
     return DefWindowProcA(hwnd, msg, wParam, lParam);
 }
@@ -84,9 +99,15 @@ void NoEntry_AddZone(HINSTANCE hInstance, int x, int y, int w, int h)
     g_noEntryZones[g_noEntryZoneCount++] = r;
 
     /* WS_EX_TRANSPARENT（クリックスルー）+ WS_EX_TOPMOSTは、NoEntryZone.csの
-       SetWindowPropertiesと厳密に一致。 */
+       SetWindowPropertiesと厳密に一致。
+       WS_EX_TOOLWINDOW: 所有者を持たないWS_POPUPはデフォルトでタスクバー
+       ボタンを持ってしまい、そこから最小化/クローズしてゾーンを消せてしまう
+       （実際に報告された不具合）。マーカーはただの表示用オーバーレイなので、
+       タスクバーとAlt+Tabの両方から除外する。
+       WS_EX_NOACTIVATE: 同じくオーバーレイがフォーカスを奪わないようにする。 */
     HWND hwnd = CreateWindowExA(
-        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST, kZoneWindowClass, "NoEntryZone",
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        kZoneWindowClass, "NoEntryZone",
         WS_POPUP | WS_VISIBLE,
         x, y, w, h,
         NULL, NULL, hInstance, NULL);
@@ -95,18 +116,29 @@ void NoEntry_AddZone(HINSTANCE hInstance, int x, int y, int w, int h)
     {
         SetLayeredWindowAttributes(hwnd, RGB(255, 0, 255), 0, LWA_COLORKEY);
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        /* ゲームウィンドウと同じ重なり順リストに載せる。生成時点では最前面
+           （見た目もHWND_TOPMOSTで最前面）で、その後クリックされたウィンドウは
+           ZOrder_BringToFrontでこれより手前に来る -- リスト上の位置と見た目の
+           重なり順が一致するので、NoEntry_GetVisibleZoneRectsはこれを使って
+           手前のウィンドウに隠れた部分を判定から外せる。 */
+        ZOrder_Register(hwnd);
     }
     g_zoneHwnd[idx] = hwnd;
+}
+
+static void DestroyZoneWindow(int index)
+{
+    if (!g_zoneHwnd[index])
+        return;
+    ZOrder_Unregister(g_zoneHwnd[index]);
+    DestroyWindow(g_zoneHwnd[index]);
+    g_zoneHwnd[index] = NULL;
 }
 
 void NoEntry_ResetZones(void)
 {
     for (int i = 0; i < g_noEntryZoneCount; i++)
-    {
-        if (g_zoneHwnd[i])
-            DestroyWindow(g_zoneHwnd[i]);
-        g_zoneHwnd[i] = NULL;
-    }
+        DestroyZoneWindow(i);
     g_noEntryZoneCount = 0;
 }
 
@@ -114,8 +146,7 @@ void NoEntry_RemoveZone(int index)
 {
     if (index < 0 || index >= g_noEntryZoneCount)
         return;
-    if (g_zoneHwnd[index])
-        DestroyWindow(g_zoneHwnd[index]);
+    DestroyZoneWindow(index);
     for (int i = index; i < g_noEntryZoneCount - 1; i++)
     {
         g_noEntryZones[i] = g_noEntryZones[i + 1];
@@ -158,20 +189,16 @@ int NoEntry_GetBoundaryRects(int windowIndex, RECT out[4])
     return 4;
 }
 
-int NoEntry_ComputeVisibleRegion(int windowIndex, RECT rect,
-                                  const std::function<bool(int)> &isOccluder,
-                                  RECT *outBounds)
+/* Z-order上でmyZより厳密に前面にあり、isOccluderを満たすゲームウィンドウの
+   矩形を、regionから順に差し引く。selfIndexのウィンドウ自身は対象外
+   （ゲームウィンドウ以外 -- 静的ゾーン等 -- の可視性を求める場合は-1）。
+   NoEntry_ComputeVisibleRegionとNoEntry_GetVisibleZoneRectsの共通コア。 */
+static void SubtractFrontWindows(HRGN region, int myZ, int selfIndex,
+                                 const std::function<bool(int)> &isOccluder)
 {
-    HWND hwnd = g_windows[windowIndex].hwnd;
-    if (!hwnd || IsRectEmpty(&rect))
-        return 0;
-
-    int myZ = ZOrder_GetIndex(hwnd);
-    GdiHandle<HRGN> visible(CreateRectRgnIndirect(&rect));
-
     for (int i = 0; i < g_windowCount; i++)
     {
-        if (i == windowIndex || !g_windows[i].hwnd)
+        if (i == selfIndex || !g_windows[i].hwnd)
             continue;
         if (ZOrder_GetIndex(g_windows[i].hwnd) <= myZ)
             continue; /* 厳密により前面にあるウィンドウのみが遮蔽できる */
@@ -181,8 +208,31 @@ int NoEntry_ComputeVisibleRegion(int windowIndex, RECT rect,
         RECT coverBounds;
         GetWindowFullBounds(g_windows[i].hwnd, &coverBounds);
         GdiHandle<HRGN> coverRgn(CreateRectRgnIndirect(&coverBounds));
-        CombineRgn(visible, visible, coverRgn, RGN_DIFF);
+        CombineRgn(region, region, coverRgn, RGN_DIFF);
     }
+}
+
+/* 見た目として手前に描かれ、その奥にあるものを隠すウィンドウかどうか。
+   NoEntryBoundaryCollider.CheckCollisionは、他のNoEntryウィンドウに限らず
+   より前面にある「あらゆる」ウィンドウを遮蔽物とする -- 通常の描画の重なり順
+   （上に描かれたものが下を隠す）と同じ。対象はオリジナルのwindowsListが
+   保持するのと同じGameWindow相当の集合のみ: GoalやボタンはwindowsListとは
+   別に管理されており、遮蔽物にはならない。 */
+static bool IsVisualOccluder(int i)
+{
+    return IsQueryableWindow(g_windows[i].kind) && !g_windows[i].minimized;
+}
+
+int NoEntry_ComputeVisibleRegion(int windowIndex, RECT rect,
+                                  const std::function<bool(int)> &isOccluder,
+                                  RECT *outBounds)
+{
+    HWND hwnd = g_windows[windowIndex].hwnd;
+    if (!hwnd || IsRectEmpty(&rect))
+        return 0;
+
+    GdiHandle<HRGN> visible(CreateRectRgnIndirect(&rect));
+    SubtractFrontWindows(visible, ZOrder_GetIndex(hwnd), windowIndex, isOccluder);
 
     RECT box;
     int rgnType = GetRgnBox(visible, &box);
@@ -197,16 +247,46 @@ int NoEntry_ComputeVisibleRegion(int windowIndex, RECT rect,
 /* noentry.h参照。 */
 int NoEntry_GetVisiblePortion(int windowIndex, RECT rect, RECT *outBounds)
 {
-    /* NoEntryBoundaryCollider.CheckCollisionは、他のNoEntryウィンドウに
-       限らず、より前面にある「あらゆる」ウィンドウを除外対象とする --
-       NoEntryウィンドウの境界の手前に置かれた通常ウィンドウも、通常の
-       描画の重なり順（上に描かれたものが下を隠す）と同様にその部分を
-       隠す。ここで対象とするのは、オリジナルのwindowsListが保持するのと
-       同じGameWindow相当の集合のみ: GoalやボタンはそちらではWindowsList
-       とは別に管理されており、遮蔽物にはならない。 */
-    auto isOccluder = [](int i)
-    { return IsQueryableWindow(g_windows[i].kind) && !g_windows[i].minimized; };
-    return NoEntry_ComputeVisibleRegion(windowIndex, rect, isOccluder, outBounds);
+    return NoEntry_ComputeVisibleRegion(windowIndex, rect, IsVisualOccluder, outBounds);
+}
+
+/* regionを構成する重ならない矩形をoutへ追記し、書き込んだ個数を返す。 */
+static int AppendRegionRects(HRGN region, RECT *out, int maxOut)
+{
+    DWORD size = GetRegionData(region, 0, NULL);
+    if (size == 0 || maxOut <= 0)
+        return 0;
+
+    std::vector<BYTE> buffer(size);
+    RGNDATA *data = reinterpret_cast<RGNDATA *>(buffer.data());
+    if (GetRegionData(region, size, data) == 0)
+        return 0;
+
+    const RECT *rects = reinterpret_cast<const RECT *>(data->Buffer);
+    int n = 0;
+    for (DWORD r = 0; r < data->rdh.nCount && n < maxOut; r++)
+        out[n++] = rects[r];
+    return n;
+}
+
+/* noentry.h参照。手前のウィンドウに隠れた部分を除いた結果は一般に矩形では
+   なくなる（真ん中だけ覆われれば枠状になる）ため、NoEntry_GetVisiblePortion
+   のような外接矩形1つへの近似は使わない -- それでは覆われた穴の部分まで
+   判定が残ってしまう。代わりにRegionを重ならない矩形の集合に分解して返す。 */
+int NoEntry_GetVisibleZoneRects(RECT *out, int maxOut)
+{
+    int n = 0;
+    for (int z = 0; z < g_noEntryZoneCount && n < maxOut; z++)
+    {
+        GdiHandle<HRGN> visible(CreateRectRgnIndirect(&g_noEntryZones[z]));
+        /* マーカーの生成に失敗したゾーンは重なり順を持たないため、
+           何にも隠されない（従来通り常に有効）ものとして扱う。 */
+        int zoneZ = g_zoneHwnd[z] ? ZOrder_GetIndex(g_zoneHwnd[z]) : -1;
+        if (zoneZ >= 0)
+            SubtractFrontWindows(visible, zoneZ, -1, IsVisualOccluder);
+        n += AppendRegionRects(visible, out + n, maxOut - n);
+    }
+    return n;
 }
 
 int NoEntry_IsRectVisibleFromWindow(int windowIndex, RECT rect)
@@ -270,8 +350,10 @@ static int IsBoundaryVisible(int windowIndex, RECT bounds)
 
 int NoEntry_IntersectsAny(RECT bounds)
 {
-    for (int i = 0; i < g_noEntryZoneCount; i++)
-        if (RectsOverlap(bounds, g_noEntryZones[i]))
+    RECT zones[MAX_VISIBLE_ZONE_RECTS];
+    int zoneCount = NoEntry_GetVisibleZoneRects(zones, MAX_VISIBLE_ZONE_RECTS);
+    for (int i = 0; i < zoneCount; i++)
+        if (RectsOverlap(bounds, zones[i]))
             return 1;
 
     for (int i = 0; i < g_windowCount; i++)

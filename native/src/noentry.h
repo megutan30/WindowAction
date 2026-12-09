@@ -17,6 +17,19 @@ void NoEntry_AddZone(HINSTANCE hInstance, int x, int y, int w, int h);
 
 void NoEntry_UpdateAnimation(float dt);
 
+/* NoEntry_GetVisibleZoneRectsが一度に返す矩形数の上限（呼び出し側の
+   配列サイズにも使う）。可視部分はゾーン1つにつき数個の矩形に分かれる
+   程度なので、ゾーン数の上限(MAX_NOENTRY_ZONES)に対して十分な余裕を持たせる。 */
+#define MAX_VISIBLE_ZONE_RECTS 64
+
+/* 静的NoEntryゾーンのうち、それより前面にある（最小化されていない）ゲーム
+   ウィンドウに隠されていない部分を、重ならない矩形の集合としてoutへ書き込み、
+   その個数を返す。ゾーンの当たり判定（プレイヤーの移動/接地、ウィンドウの
+   移動/リサイズの障害物）は、g_noEntryZonesを直接見ずに必ずこれを経由する
+   こと -- そうしないと、見た目ではウィンドウが手前に重なって隠れている
+   ゾーンにまでぶつかってしまう（実際に報告された不具合）。 */
+int NoEntry_GetVisibleZoneRects(RECT *out, int maxOut);
+
 /* すべてのゾーンの可視マーカーウィンドウを破棄し、ゾーンリストをクリアする。
    ステージロードのたびにResetWindowRegistryから呼び出す。 */
 void NoEntry_ResetZones(void);
