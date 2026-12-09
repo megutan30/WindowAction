@@ -698,6 +698,32 @@ RECT GetMinimizeButtonRect(RECT fullBounds)
     return r;
 }
 
+/* GetMinimizeButtonRectの当たり判定版。PaintGameWindowは常にこの非反転の
+   矩形(=タイトルバー右上)へ描画してから、ウィンドウ全体をStretchBltの負幅/
+   負高さでミラーする(GameWindow_GetEffectiveFlip参照)。つまり反転中は
+   ボタンの見た目が左上/下端側に移動するのに、当たり判定だけ非反転の右上
+   矩形のままだと見た目とクリック判定がずれて反応しなくなる（実際に報告
+   された不具合: 反転した最小化ウィンドウを押しても最小化しない）。
+   StretchBltと同じ基準(fullBounds全体を軸にした鏡映)で矩形自体を
+   ミラーすることで、見た目の位置と一致させる。 */
+static RECT GetMinimizeButtonRectEffective(RECT fullBounds, int flipX, int flipY)
+{
+    RECT r = GetMinimizeButtonRect(fullBounds);
+    if (flipX)
+    {
+        int left = r.left, right = r.right;
+        r.left = fullBounds.left + fullBounds.right - right;
+        r.right = fullBounds.left + fullBounds.right - left;
+    }
+    if (flipY)
+    {
+        int top = r.top, bottom = r.bottom;
+        r.top = fullBounds.top + fullBounds.bottom - bottom;
+        r.bottom = fullBounds.top + fullBounds.bottom - top;
+    }
+    return r;
+}
+
 /* 実際に使ってみると10pxでは掴みにくいという要望があったため広げた値。
    縁そのものより少しウィンドウ内側へ広く取ることで、境界ぎりぎりを
    正確に狙わなくても縁をつかめるようにする。 */
@@ -792,7 +818,9 @@ static int IsMinimizeButtonHovered(int index)
     GameWindowData *data = &g_windows[index];
     RECT full;
     GetWindowFullBounds(data->hwnd, &full);
-    RECT btnRect = GetMinimizeButtonRect(full);
+    int flipX, flipY;
+    GameWindow_GetEffectiveFlip(data, &flipX, &flipY);
+    RECT btnRect = GetMinimizeButtonRectEffective(full, flipX, flipY);
 
     POINT cur;
     GetCursorPos(&cur);
@@ -1248,7 +1276,9 @@ static LRESULT CALLBACK GameWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 ClientToScreen(hwnd, &pt);
                 RECT fullBounds;
                 GetWindowFullBounds(hwnd, &fullBounds);
-                RECT btnRect = GetMinimizeButtonRect(fullBounds);
+                int flipX, flipY;
+                GameWindow_GetEffectiveFlip(&g_windows[index], &flipX, &flipY);
+                RECT btnRect = GetMinimizeButtonRectEffective(fullBounds, flipX, flipY);
                 if (PtInRect(&btnRect, pt))
                 {
                     SetWindowMinimized(index, !g_windows[index].minimized);
