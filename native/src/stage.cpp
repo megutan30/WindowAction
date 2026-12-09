@@ -335,7 +335,24 @@ void Stage_Load(HINSTANCE h, int index)
         MakeButton(h, WT_BTN_RETRY, 369, 113, "Retry");
         break;
 
-    case 23: /* ゲームクリア */
+        case 23: /* ステージ24 -- デスクトップアイコンを足場として使う。
+                当初のステージ21案（上のコメントアウトされたブロック参照）を
+                実際のデスクトップアイコン当たり判定付きで復活させたもの。
+                アイコンの位置は実行環境のデスクトップに依存するため、
+                アイコンが無い/少ない環境でもクリア可能なよう、通常の
+                ウィンドウの飛び石だけでもゴールへ到達できるようにしてある
+                （デスクトップアイコンはあくまで追加の/近道の足場）。 */
+        CreateGameWindow(h, WT_NORMAL_BLACK, WC_MINIMIZE, 250, 750, 375, 250, NULL);
+        CreateGameWindow(h, WT_TEXT_DISPLAY, WC_NONE, 625, 463, 575, 125, "Stage24 DesktopIcon");
+        MakeGoal(h, 1725, 75);
+        g_playerStartX = 313;
+        g_playerStartY = 813;
+        g_desktopIconsEnabled = 1;
+        MakeButton(h, WT_BTN_TOTITLE, 106, 113, "Title");
+        MakeButton(h, WT_BTN_RETRY, 369, 113, "Retry");
+        break;
+
+    case 24: /* ゲームクリア */
         CreateGameWindow(h, WT_NORMAL_BLACK, WC_NONE, 625, 750, 625, 188, NULL);
         CreateGameWindow(h, WT_TEXT_DISPLAY, WC_NONE, 250, 563, 500, 250, "Game");
         CreateGameWindow(h, WT_TEXT_DISPLAY, WC_NONE, 1125, 563, 500, 250, "Clear");
@@ -345,27 +362,6 @@ void Stage_Load(HINSTANCE h, int index)
         g_playerStartX = 913;
         g_playerStartY = 813;
         MakeButton(h, WT_BTN_TOTITLE, 850, 500, "Title");
-        break;
-
-    case 24: /* ステージ24 -- デスクトップアイコンを足場として使う。
-                当初のステージ21案（上のコメントアウトされたブロック参照）を
-                実際のデスクトップアイコン当たり判定付きで復活させたもの。
-                アイコンの位置は実行環境のデスクトップに依存するため、
-                アイコンが無い/少ない環境でもクリア可能なよう、通常の
-                ウィンドウの飛び石だけでもゴールへ到達できるようにしてある
-                （デスクトップアイコンはあくまで追加の/近道の足場）。 */
-        CreateGameWindow(h, WT_NORMAL_BLACK, WC_MINIMIZE, 250, 750, 375, 250, NULL);
-        CreateGameWindow(h, WT_NORMAL_BLACK, WC_NONE, 700, 800, 200, 200, NULL);
-        CreateGameWindow(h, WT_NORMAL_BLACK, WC_NONE, 1000, 700, 200, 200, NULL);
-        CreateGameWindow(h, WT_NORMAL_BLACK, WC_NONE, 1300, 800, 200, 200, NULL);
-        CreateGameWindow(h, WT_NORMAL_BLACK, WC_NONE, 1600, 750, 375, 250, NULL);
-        CreateGameWindow(h, WT_TEXT_DISPLAY, WC_NONE, 625, 463, 575, 125, "Stage24 DesktopIcon");
-        MakeGoal(h, 1725, 875);
-        g_playerStartX = 313;
-        g_playerStartY = 813;
-        g_desktopIconsEnabled = 1;
-        MakeButton(h, WT_BTN_TOTITLE, 106, 113, "Title");
-        MakeButton(h, WT_BTN_RETRY, 369, 113, "Retry");
         break;
     }
 
