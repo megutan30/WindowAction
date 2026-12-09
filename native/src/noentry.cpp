@@ -59,6 +59,20 @@ static LRESULT CALLBACK ZoneWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         return 0;
     case WM_ERASEBKGND:
         return 1;
+    case WM_CLOSE:
+        /* ゾーンの寿命はNoEntry_ResetZones/NoEntry_RemoveZoneだけが管理する。
+           外部からの終了要求でマーカーだけが消えると、当たり判定
+           (g_noEntryZones)は残ったまま見えない壁になってしまう。 */
+        return 0;
+    case WM_SYSCOMMAND:
+    {
+        /* 同じ理由で、シェル経由の最小化/最大化/クローズも受け付けない。
+           それ以外（移動ループ等）は通常通りOSに任せる。 */
+        int command = (int)(wParam & 0xFFF0);
+        if (command == SC_MINIMIZE || command == SC_MAXIMIZE || command == SC_CLOSE)
+            return 0;
+        break;
+    }
     }
     return DefWindowProcA(hwnd, msg, wParam, lParam);
 }
@@ -84,9 +98,15 @@ void NoEntry_AddZone(HINSTANCE hInstance, int x, int y, int w, int h)
     g_noEntryZones[g_noEntryZoneCount++] = r;
 
     /* WS_EX_TRANSPARENT（クリックスルー）+ WS_EX_TOPMOSTは、NoEntryZone.csの
-       SetWindowPropertiesと厳密に一致。 */
+       SetWindowPropertiesと厳密に一致。
+       WS_EX_TOOLWINDOW: 所有者を持たないWS_POPUPはデフォルトでタスクバー
+       ボタンを持ってしまい、そこから最小化/クローズしてゾーンを消せてしまう
+       （実際に報告された不具合）。マーカーはただの表示用オーバーレイなので、
+       タスクバーとAlt+Tabの両方から除外する。
+       WS_EX_NOACTIVATE: 同じくオーバーレイがフォーカスを奪わないようにする。 */
     HWND hwnd = CreateWindowExA(
-        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST, kZoneWindowClass, "NoEntryZone",
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        kZoneWindowClass, "NoEntryZone",
         WS_POPUP | WS_VISIBLE,
         x, y, w, h,
         NULL, NULL, hInstance, NULL);
